@@ -22,6 +22,7 @@ python -m qlty.qlty_tests -p [ios|android]
 python -m qlty.qlty_tests -p chrome -t TestClassName                      # All tests in class
 python -m qlty.qlty_tests -p chrome -t TestClassName.test_method_name     # Specific test method
 python -m qlty.qlty_tests -p chrome -t test_module.TestClassName          # Explicit module path
+python -m qlty.qlty_tests -p chrome -t TestOne,TestTwo.test_method        # Several, comma-separated
 
 # Run against a specific environment
 python -m qlty.qlty_tests -p chrome -t TestClassName --env production
@@ -36,7 +37,7 @@ python -m qlty.qlty_tests -p ios -s -r      # Enable multiple integrations
 ### Command Line Arguments
 - `-p, --platform`: Target platform [ios, android, android_web, ios_web, chrome, firefox] (required)
 - `-s, --slack`: Enable Slack notifications
-- `-t, --test`: Run single test case
+- `-t, --test`: Run specific tests: one name, or several separated by commas (e.g. `-t TestLogin,TestSignUp.test_valid`)
 - `-f, --report-on-fail`: Generate reports even for failed tests
 - `-l, --saucelabs`: Run tests on SauceLabs
 - `-r, --testrail`: Enable TestRail integration for test result reporting

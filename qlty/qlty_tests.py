@@ -181,19 +181,18 @@ def _start_log_capture():
 
 def _execute():
     if config.SINGLE_TEST_NAME:
-        logger.debug('Loading individual test: {}'.format(config.SINGLE_TEST_NAME))
-        # Format test name to include module prefix if needed
-        formatted_test_name = TestRunnerUtils.format_single_test_name(config.SINGLE_TEST_NAME)
+        logger.debug('Loading individual test(s): {}'.format(config.SINGLE_TEST_NAME))
         # For mobile web browser testing, verify the platform string contains 'web'
         if config.MOBILE_BROWSER:
-            test_suite = unittest.TestLoader().loadTestsFromName(
-                name='tests.mobile_web.' + formatted_test_name)
+            package = 'tests.mobile_web.'
         elif config.DESKTOP_BROWSER:
-            test_suite = unittest.TestLoader().loadTestsFromName(
-                name='tests.web.' + formatted_test_name)
+            package = 'tests.web.'
         else:
-            test_suite = unittest.TestLoader().loadTestsFromName(
-                name='tests.' + config.CURRENT_PLATFORM + '.' + formatted_test_name)
+            package = 'tests.' + config.CURRENT_PLATFORM + '.'
+        # -t takes one test or a comma-separated list, each formatted with its module prefix
+        test_suite = unittest.TestLoader().loadTestsFromNames(
+            [package + TestRunnerUtils.format_single_test_name(name)
+             for name in TestRunnerUtils.split_test_names(config.SINGLE_TEST_NAME)])
     else:
         logger.debug('Loading full test collection')
         test_suite = unittest.TestLoader().discover(os.path.join(os.getcwd(), 'tests'))

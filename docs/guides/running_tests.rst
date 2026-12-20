@@ -89,12 +89,12 @@ command line arguments. These options can be activated by the short flag or the 
 
 .. _arg-test:
 
-- **Single test** :code:`-t` or :code:`--test`
+- **Specific tests** :code:`-t` or :code:`--test`
 
     **Default:** :code:`None` (runs all tests)
 
-    Execute a specific test case instead of running the entire test suite.
-    Multiple formats are supported:
+    Execute specific tests instead of running the entire test suite: one name, or several
+    separated by commas. Multiple formats are supported:
 
     **Examples:**
 
@@ -108,6 +108,9 @@ command line arguments. These options can be activated by the short flag or the 
 
         # Explicit module path (if needed)
         python test_runner.py -p chrome -t test_homepage.TestHomepage.test_login
+
+        # Several classes or methods in one run (and one TestRail run with -r)
+        python test_runner.py -p chrome -t TestHomepage,TestSearch.test_filters
 
     The framework automatically converts class names to module names (e.g., ``TestHomepage`` → ``test_homepage.TestHomepage``).
 
