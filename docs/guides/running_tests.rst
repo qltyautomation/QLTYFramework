@@ -156,6 +156,10 @@ command line arguments. These options can be activated by the short flag or the 
     **Default:** :code:`False`
 
     Enables TestRail integration to create test runs and report results automatically.
+    The run holds the cases the executed tests registered. Results are sent in batches of
+    250 per request; if TestRail rejects a batch, its results are sent one at a time. Cases
+    of tests that were skipped stay untested, since TestRail doesn't accept "untested" as a
+    result.
 
     **Required configuration in local_settings.py:**
 

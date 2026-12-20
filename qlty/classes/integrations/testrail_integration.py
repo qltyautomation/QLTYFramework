@@ -148,21 +148,8 @@ class TestRailIntegration(Integration):
         """
         url = f"{self.base_url}/index.php?/api/v2/add_result_for_case/{run_id}/{case_id}"
 
-        # Convert status to status_id if it's a string
-        if isinstance(status, str):
-            status_map = {
-                'passed': 1,
-                'blocked': 2,
-                'untested': 3,
-                'retest': 4,
-                'failed': 5
-            }
-            status_id = status_map.get(status.lower(), 3)
-        else:
-            status_id = status
-
         payload = {
-            'status_id': status_id
+            'status_id': self.status_id(status)
         }
 
         if comment:
@@ -181,6 +168,102 @@ class TestRailIntegration(Integration):
         except requests.exceptions.RequestException as e:
             logger.error(f"Failed to add result for case {case_id}: {e}")
             raise
+
+    # TestRail's API won't set a result to "untested" (status 3): it answers 400.
+    UNTESTED = 3
+    # Results sent per add_results_for_cases call
+    RESULTS_BATCH_SIZE = 250
+
+    @staticmethod
+    def status_id(status):
+        """
+        TestRail's status id for a status name ('passed', 'blocked', 'untested', 'retest',
+        'failed'); an id passes through unchanged and an unknown name counts as untested.
+        """
+        if isinstance(status, str):
+            status_map = {
+                'passed': 1,
+                'blocked': 2,
+                'untested': 3,
+                'retest': 4,
+                'failed': 5
+            }
+            return status_map.get(status.lower(), 3)
+        return status
+
+    def add_results_for_cases(self, run_id, results):
+        """
+        Adds several results to a run in one request.
+
+        :param run_id: The ID of the test run
+        :type run_id: int
+        :param results: One dict per result, each with 'case_id' and 'status_id', and
+            optionally 'comment' and 'elapsed'. A case may appear more than once.
+        :type results: list
+        :return: The created results, in the order they were sent
+        :rtype: list
+        :raises Exception: If TestRail rejects the request; then none of the results is added
+        """
+        url = f"{self.base_url}/index.php?/api/v2/add_results_for_cases/{run_id}"
+        logger.debug(f"Adding {len(results)} result(s) to run {run_id}")
+        response = requests.post(url, headers=self.headers, json={'results': results})
+        response.raise_for_status()
+        return response.json()
+
+    def get_test_ids(self, run_id):
+        """
+        Maps each case in a run to its test id in that run (the id in a run's
+        /tests/view/ link).
+
+        :param run_id: The ID of the test run
+        :type run_id: int
+        :return: {case_id: test_id}
+        :rtype: dict
+        """
+        test_ids = {}
+        offset = 0
+        while True:
+            url = f"{self.base_url}/index.php?/api/v2/get_tests/{run_id}&offset={offset}"
+            response = requests.get(url, headers=self.headers)
+            response.raise_for_status()
+            page = response.json()
+            # TestRail 6.7 and later page the list; older versions return a bare list
+            tests = page.get('tests', []) if isinstance(page, dict) else page
+            test_ids.update({test['case_id']: test['id'] for test in tests})
+            if not isinstance(page, dict) or not (page.get('_links') or {}).get('next'):
+                return test_ids
+            offset += len(tests)
+
+    def post_results(self, run_id, results):
+        """
+        Posts results in batches of RESULTS_BATCH_SIZE. If TestRail rejects a batch, its
+        results are posted one at a time, so one bad result doesn't lose the others.
+
+        :param run_id: The ID of the test run
+        :type run_id: int
+        :param results: As for add_results_for_cases
+        :type results: list
+        :return: The created result for each one sent, in order; None where posting failed
+        :rtype: list
+        """
+        created = []
+        for start in range(0, len(results), self.RESULTS_BATCH_SIZE):
+            batch = results[start:start + self.RESULTS_BATCH_SIZE]
+            try:
+                created.extend(self.add_results_for_cases(run_id, batch))
+                logger.info(f"Added {len(batch)} result(s) to run {run_id}")
+            except requests.exceptions.RequestException as e:
+                logger.warning(f"Batch of {len(batch)} result(s) rejected ({e}); posting them one at a time")
+                for result in batch:
+                    try:
+                        created.append(self.add_result_for_case(
+                            run_id, result['case_id'], result['status_id'],
+                            result.get('comment'), result.get('elapsed')))
+                    except Exception as single_error:
+                        logger.error('Failed to add result for case {}: {}'.format(
+                            result['case_id'], single_error))
+                        created.append(None)
+        return created
 
     def update_run(self, run_id, case_ids):
         """
@@ -411,52 +494,80 @@ class TestRailIntegration(Integration):
         if context is not None:
             context['testrail_run_id'] = run_id
 
-        # Submit results for each test case
+        # Each test's results, in order: one per case it registered. Tests that never ran
+        # (skipped) stay untested, since TestRail won't take "untested" as a result.
+        try:
+            test_ids = self.get_test_ids(run_id)
+        except Exception as e:
+            logger.warning('Could not read the run\'s tests, so failed cases won\'t link to '
+                           'their screenshots: {}'.format(e))
+            test_ids = {}
+
+        # A case can be registered by more than one test, each checking part of it. TestRail shows
+        # the last result posted for a case, so a pass posted after a failure would hide it. When
+        # any of a case's tests failed, the other tests' passes for that case are left out.
+        failed_cases = {case_id for test_methods in test_results.values() for result in test_methods.values()
+                        if result['status'] in ('failed', 5) for case_id in result.get('test_case_ids') or []}
+
+        results = []
+        failed_tests = []  # (index of the test's first result, results_dir)
+        left_untested = []
+        passes_left_out = []
         for test_class, test_methods in test_results.items():
             for test_method, result in test_methods.items():
-                if not result.get('test_case_ids') or len(result['test_case_ids']) == 0:
+                case_ids = result.get('test_case_ids') or []
+                if not case_ids:
                     continue
 
-                first_result_id = None
-                first_test_id = None
-                for case_id in result['test_case_ids']:
+                status_id = self.status_id(result['status'])
+                if status_id == self.UNTESTED:
+                    left_untested.extend(case_ids)
+                    continue
+
+                comment = 'Test: {}.{}'.format(test_class, test_method)
+                if result.get('message'):
+                    comment += '\n\n' + result['message']
+                elapsed = TestRunnerUtils.get_readable_run_time(result['duration']) if result.get('duration') else None
+                failed = result['status'] in ('failed', 5)
+                if failed:
+                    failed_tests.append((len(results), result.get('results_dir')))
+
+                for position, case_id in enumerate(case_ids):
+                    if not failed and case_id in failed_cases:
+                        passes_left_out.append(case_id)
+                        continue
+                    case_comment = comment
+                    # Point the test's other cases at the first one, which gets the attachments
+                    if failed and position > 0 and case_ids[0] in test_ids:
+                        result_url = '{}/index.php?/tests/view/{}'.format(self.base_url, test_ids[case_ids[0]])
+                        case_comment += '\n\n[Screenshots and logs attached here]({})'.format(result_url)
+                    entry = {'case_id': case_id, 'status_id': status_id, 'comment': case_comment}
+                    if elapsed:
+                        entry['elapsed'] = elapsed
+                    results.append(entry)
+
+        if left_untested:
+            logger.info('{} case(s) left untested, their tests did not run: {}'.format(
+                len(left_untested), left_untested))
+        if passes_left_out:
+            logger.info('{} case(s) passed in one test and failed in another, so they are reported as '
+                        'failed: {}'.format(len(set(passes_left_out)), sorted(set(passes_left_out))))
+
+        created = self.post_results(run_id, results)
+
+        # Attach screenshots and logs to the first result of each failed test
+        for first_index, results_dir in failed_tests:
+            first_result = created[first_index] if first_index < len(created) else None
+            if not first_result or not results_dir:
+                continue
+            for filename in ['screenshot.png', 'system.log', 'page_source.txt']:
+                file_path = os.path.join(results_dir, filename)
+                if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
                     try:
-                        status = result['status']
-                        comment = result.get('message', '')
-                        elapsed = TestRunnerUtils.get_readable_run_time(result['duration']) if result.get('duration') else None
-
-                        test_identifier = '{}.{}'.format(test_class, test_method)
-                        if comment:
-                            comment = 'Test: {}\n\n{}'.format(test_identifier, comment)
-                        else:
-                            comment = 'Test: {}'.format(test_identifier)
-
-                        # Add cross-reference to child cases pointing to the primary case with attachments
-                        if first_result_id is not None and result['status'] in ('failed', 5):
-                            result_url = '{}/index.php?/tests/view/{}'.format(self.base_url, first_test_id)
-                            comment += '\n\n[Screenshots and logs attached here]({})'.format(result_url)
-
-                        testrail_result = self.add_result_for_case(run_id, case_id, status, comment, elapsed)
-
-                        # Track the first result ID and case ID for attaching artifacts once
-                        if first_result_id is None:
-                            first_result_id = testrail_result.get('id')
-                            first_test_id = testrail_result.get('test_id')
-
-                    except Exception as e:
-                        logger.error('Failed to add result for case {}: {}'.format(case_id, str(e)))
-
-                # Attach screenshots and logs only to failed tests
-                results_dir = result.get('results_dir')
-                if first_result_id and results_dir and result['status'] in ('failed', 5):
-                    for filename in ['screenshot.png', 'system.log', 'page_source.txt']:
-                        file_path = os.path.join(results_dir, filename)
-                        if os.path.exists(file_path) and os.path.getsize(file_path) > 0:
-                            try:
-                                self.add_attachment_to_result(first_result_id, file_path)
-                            except Exception as attach_err:
-                                logger.warning('Failed to attach {} for case {}: {}'.format(
-                                    filename, first_result_id, str(attach_err)))
+                        self.add_attachment_to_result(first_result['id'], file_path)
+                    except Exception as attach_err:
+                        logger.warning('Failed to attach {} for case {}: {}'.format(
+                            filename, first_result['id'], str(attach_err)))
 
         # Attach console output log to the TestRail run
         if log_path and os.path.exists(log_path) and os.path.getsize(log_path) > 0:

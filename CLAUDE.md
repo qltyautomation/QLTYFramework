@@ -124,6 +124,10 @@ python -m qlty.qlty_tests -p ios -s -r      # Enable multiple integrations
    - SauceLabs result posting (if enabled)
    - Driver cleanup
 
+A TestRail case registered by more than one test is reported failed when any of those tests
+failed: the other tests' passes for that case are not posted, since TestRail shows the last result
+posted for a case.
+
 4. **Reporting** (`TestRunnerUtils.report()`)
    - Slack notifications
    - SauceLabs results linking
