@@ -236,6 +236,8 @@ def _execute():
     test_run_elapsed_time = time.time() - test_run_start_time
 
     # Save the run's results and summary before reporting, so they exist whatever reporting does
+    exit_code = _exit_code(results)
+    _record.set_context(exit_code=exit_code)
     if results is not None:
         _record.finish('finished', unittest_result=results)
     else:
@@ -251,7 +253,29 @@ def _execute():
         test_reporter.test_results = test_reporter.test_results or {}
         TestRunnerUtils.report(test_reporter.test_results, settings.TEST_RUN_ID, test_run_elapsed_time, _log_path)
 
-        sys.exit(1)
+    # Reporting runs first, whatever the outcome (integrations decide for themselves whether to
+    # report a failed run); then the process tells its caller (a shell, CI) how the run went
+    if exit_code:
+        logger.info('Exiting with code {}'.format(exit_code))
+        sys.exit(exit_code)
+
+
+def _exit_code(results):
+    """
+    The process exit code for a run, as `python -m unittest` gives it:
+    0 every test passed or was skipped, 1 a test failed or errored (or the run could not
+    execute), 5 no tests ran.
+
+    :param results: unittest result, or None if the test run itself raised
+    :return: Exit code
+    :rtype: int
+    """
+    if results is None or not results.wasSuccessful():
+        return 1
+    if results.testsRun == 0 and not results.skipped:
+        return 5
+    return 0
+
 
 def _report(results, test_run_elapsed_time, log_path=None):
     # Collect all test case results including failures and errors

@@ -166,6 +166,13 @@ integrations' `on_run_start`, e.g. a tenant suffix), so concurrent runs never sh
 finish, Ctrl-C or an early exit. Values of secret-looking settings and environment variables
 (passwords, tokens, API keys, TOTP, card data) are masked as `***` in all of these files.
 
+### Exit code
+
+`qlty()` exits, after reporting, with `python -m unittest`'s codes: 0 when every test passed or
+was skipped, 1 when a test failed or errored or the run could not execute, 5 when no tests ran
+(`_exit_code` in `qlty_tests.py`). Integrations report before the exit, as before. The code is
+also written to `results.json` (`exit_code`) and `summary.txt`.
+
 ### Configuration Requirements
 
 Tests require a `settings.py` file in the test repository root with:

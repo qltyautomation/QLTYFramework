@@ -422,6 +422,22 @@ Multiple flags can be combined to enable different features:
     python test_runner.py -p ios -l -s -r -f
 
 
+Exit code
+=========
+
+After reporting, the runner exits with the same codes as :code:`python -m unittest`, so a shell
+script or CI job can tell a failed run from a passing one:
+
+- :code:`0` - every test passed or was skipped
+- :code:`1` - a test failed or errored (including a test that could not be loaded), or the run
+  could not execute
+- :code:`5` - no tests ran (for example a :code:`--tag` that matches no test class)
+
+Integrations still report first, as before: TestRail and Slack decide for themselves whether to
+report a failed run (see :code:`-f`). The code is also written to the run's :code:`results.json`
+and :code:`summary.txt`. A run stopped with Ctrl-C exits as Python does on an interrupt.
+
+
 Run results on disk
 ===================
 

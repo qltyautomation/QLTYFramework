@@ -482,8 +482,10 @@ class RunRecord:
         if totals['running']:
             total_line += ', running {}'.format(totals['running'])
         lines += ['Totals:      {}'.format(total_line),
-                  'Result:      {}'.format(data['unittest_result']),
-                  'Log:         {}'.format(LOG_FILE_NAME)]
+                  'Result:      {}'.format(data['unittest_result'])]
+        if data.get('exit_code') is not None:
+            lines.append('Exit code:   {}'.format(data['exit_code']))
+        lines.append('Log:         {}'.format(LOG_FILE_NAME))
 
         sections = [('FAILED', (FAILED, UNEXPECTED_SUCCESS)), ('ERROR', (ERROR,)),
                     ('INTERRUPTED', (INTERRUPTED,)), ('SKIPPED', (SKIPPED,))]
