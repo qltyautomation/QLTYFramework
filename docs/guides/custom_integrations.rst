@@ -17,6 +17,8 @@ Lifecycle Hooks
      - When it runs
    * - ``on_run_start()``
      - Before tests execute. Use for config validation and connection checks.
+       It may also rename the run (``settings.TEST_RUN_ID``): the run's results
+       folder is named after the hooks have run.
        If this raises an exception, the integration is deregistered and its
        other hooks will not be called. Tests still run — unless the integration
        is marked as ``required`` (see below).
@@ -25,6 +27,9 @@ Lifecycle Hooks
    * - ``on_run_end(test_results, test_run_id, elapsed_time, log_path, context)``
      - After all tests complete. Use for reporting results to external systems.
        ``context`` is a shared dict that integrations can read from and write to.
+       ``log_path`` is the run's own ``run.log`` in ``test_results/<TEST_RUN_ID>/``;
+       it is still being written while reporting runs, so it holds everything printed
+       up to the moment you read it.
 
 Required Integrations
 ---------------------

@@ -77,6 +77,7 @@ python -m qlty.qlty_tests -p ios -s -r      # Enable multiple integrations
   - Tracks execution status, duration, and messages
   - Associates test case IDs for external tracking
 - `test_target.py`: Test target enum (UI, API)
+- `run_record.py`: Per-run record in `test_results/<TEST_RUN_ID>/` (see "Run results on disk")
 
 **qlty/classes/selenium/**
 - `selenium_operations.py`: WebDriver interaction wrappers
@@ -147,6 +148,23 @@ posted for a case.
    - SauceLabs results linking
    - TestRail test run creation and result submission
    - Console output
+
+### Run results on disk
+
+Every run keeps its own record in `test_results/<TEST_RUN_ID>/` (the folder name is final after the
+integrations' `on_run_start`, e.g. a tenant suffix), so concurrent runs never share files:
+- `run.log`: the whole console output (logger records, unittest's stderr, stdout), through reporting.
+  It is the `log_path` given to integrations (TestRail attaches it to the run)
+- `results.json`: run start/end, state (`running`/`finished`/`interrupted`/`aborted`), environment,
+  command-line options, totals, unittest's last line and each test's status, duration, case IDs
+  and failure/error traceback or skip reason
+- `summary.txt`: the totals, unittest's last line and each failed, errored, interrupted or skipped test
+- `<Class>/<method>/result.json`: that test's status (written for every test, also when setUp
+  errored or skipped)
+
+`results.json` and `summary.txt` are rewritten at each test's start and end, and once more on
+finish, Ctrl-C or an early exit. Values of secret-looking settings and environment variables
+(passwords, tokens, API keys, TOTP, card data) are masked as `***` in all of these files.
 
 ### Configuration Requirements
 

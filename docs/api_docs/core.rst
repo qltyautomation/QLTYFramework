@@ -32,3 +32,13 @@ QLTY test case
     :private-members:
     :special-members: __init__
     :noindex:
+
+Run record
+---------------------
+Writes each run's :code:`run.log`, :code:`results.json`, :code:`summary.txt` and per-test
+:code:`result.json` into the run's results folder (see *Run results on disk* in Running tests).
+
+.. automodule:: run_record
+    :members:
+    :undoc-members:
+    :noindex:

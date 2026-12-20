@@ -422,6 +422,26 @@ Multiple flags can be combined to enable different features:
     python test_runner.py -p ios -l -s -r -f
 
 
+Run results on disk
+===================
+
+Each run writes its own record into :code:`test_results/<run name>/`, next to the per-test
+folders, so a run's outcome can be read afterwards even when several runs happen at once:
+
+- :code:`run.log` - everything the run printed (logger output, unittest output), including reporting.
+  TestRail attaches this file to its run when :code:`-r` is used
+- :code:`results.json` - machine-readable: start and end time, state (finished, interrupted,
+  aborted), environment, command-line options, totals and, for each test, its status
+  (passed, failed, error, skipped, interrupted), duration, TestRail case IDs and message
+- :code:`summary.txt` - the totals, unittest's last line (:code:`OK` / :code:`FAILED (...)`) and each
+  failed, errored, interrupted or skipped test with its message
+- :code:`<TestClass>/<test_method>/result.json` - that test's own status
+
+The summary and results are updated as each test starts and ends, so an interrupted run
+(Ctrl-C) still records what ran. Passwords, tokens, API keys and other secret-looking values
+from the settings are written as :code:`***`.
+
+
 ChromeDriver Management
 =======================
 
