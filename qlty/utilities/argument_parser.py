@@ -38,7 +38,7 @@ class QLTYArgumentParser:
                                  required=True, dest='platform')
         self.parser.add_argument('-s', '--slack', default=False, help='Enable Slack notifications for test results',
                                  required=False, dest='slack_reporting', action='store_true')
-        self.parser.add_argument('-t', '--test', default=None, help='Execute a specific test case', required=False,
+        self.parser.add_argument('-t', '--test', default=None, help='Execute specific tests: a class, class.method or module path, or several separated by commas', required=False,
                                  dest='single_test')
         self.parser.add_argument('-u', '--update-automation', default=False,
                                  help='Update automation flags for executed test cases', required=False,
@@ -176,7 +176,8 @@ class QLTYArgumentParser:
                             "ADMIN_USERNAME={}".format(env_key, base_url, admin_user))
 
         # Validate test name if provided
-        if config.SINGLE_TEST_NAME and not config.SINGLE_TEST_NAME.strip('.'):
+        if config.SINGLE_TEST_NAME and not any(
+                name.strip('.') for name in TestRunnerUtils.split_test_names(config.SINGLE_TEST_NAME)):
             logger.error('Test name cannot be empty')
             missing_settings = True
 

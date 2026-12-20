@@ -22,6 +22,7 @@ python -m qlty.qlty_tests -p [ios|android]
 python -m qlty.qlty_tests -p chrome -t TestClassName                      # All tests in class
 python -m qlty.qlty_tests -p chrome -t TestClassName.test_method_name     # Specific test method
 python -m qlty.qlty_tests -p chrome -t test_module.TestClassName          # Explicit module path
+python -m qlty.qlty_tests -p chrome -t TestOne,TestTwo.test_method        # Several, comma-separated
 
 # Run against a specific environment
 python -m qlty.qlty_tests -p chrome -t TestClassName --env production
@@ -36,7 +37,7 @@ python -m qlty.qlty_tests -p ios -s -r      # Enable multiple integrations
 ### Command Line Arguments
 - `-p, --platform`: Target platform [ios, android, android_web, ios_web, chrome, firefox] (required)
 - `-s, --slack`: Enable Slack notifications
-- `-t, --test`: Run single test case
+- `-t, --test`: Run specific tests: one name, or several separated by commas (e.g. `-t TestLogin,TestSignUp.test_valid`)
 - `-f, --report-on-fail`: Generate reports even for failed tests
 - `-l, --saucelabs`: Run tests on SauceLabs
 - `-r, --testrail`: Enable TestRail integration for test result reporting
@@ -76,6 +77,7 @@ python -m qlty.qlty_tests -p ios -s -r      # Enable multiple integrations
   - Tracks execution status, duration, and messages
   - Associates test case IDs for external tracking
 - `test_target.py`: Test target enum (UI, API)
+- `run_record.py`: Per-run record in `test_results/<TEST_RUN_ID>/` (see "Run results on disk")
 
 **qlty/classes/selenium/**
 - `selenium_operations.py`: WebDriver interaction wrappers
@@ -123,11 +125,53 @@ python -m qlty.qlty_tests -p ios -s -r      # Enable multiple integrations
    - SauceLabs result posting (if enabled)
    - Driver cleanup
 
-4. **Reporting** (`TestRunnerUtils.report()`)
+4. **Cleanup** (`QLTYTestCase._close_drivers_left_open()`, registered with `addCleanup` in `setUp`)
+   - unittest calls `tearDown` only when `setUp` finished. A project test whose own `setUp` skips
+     or fails after `super().setUp()` created the driver gets no `tearDown`, so this closes any
+     driver still open (no browser is left running)
+   - A `setUp` that failed gets its logs and screenshot here; a skipped test gets none
+
+How a test's status is recorded:
+- **passed**: set in `tearDown` (`TestReporter.add_test_case_result`), unless unittest recorded a
+  skip for the test. Inside `tearDown`, `_outcome.success` is True even after the test body called
+  `skipTest`, so success alone is not enough
+- **untested**: the starting status, kept by a test that skipped (in `setUp` or in its body). Its
+  case IDs are not posted to TestRail
+- **failed**: set after the run from unittest's failures and errors (`TestReporter.get_results`)
+
+A TestRail case registered by more than one test is reported failed when any of those tests
+failed: the other tests' passes for that case are not posted, since TestRail shows the last result
+posted for a case.
+
+5. **Reporting** (`TestRunnerUtils.report()`)
    - Slack notifications
    - SauceLabs results linking
    - TestRail test run creation and result submission
    - Console output
+
+### Run results on disk
+
+Every run keeps its own record in `test_results/<TEST_RUN_ID>/` (the folder name is final after the
+integrations' `on_run_start`, e.g. a tenant suffix), so concurrent runs never share files:
+- `run.log`: the whole console output (logger records, unittest's stderr, stdout), through reporting.
+  It is the `log_path` given to integrations (TestRail attaches it to the run)
+- `results.json`: run start/end, state (`running`/`finished`/`interrupted`/`aborted`), environment,
+  command-line options, totals, unittest's last line and each test's status, duration, case IDs
+  and failure/error traceback or skip reason
+- `summary.txt`: the totals, unittest's last line and each failed, errored, interrupted or skipped test
+- `<Class>/<method>/result.json`: that test's status (written for every test, also when setUp
+  errored or skipped)
+
+`results.json` and `summary.txt` are rewritten at each test's start and end, and once more on
+finish, Ctrl-C or an early exit. Values of secret-looking settings and environment variables
+(passwords, tokens, API keys, TOTP, card data) are masked as `***` in all of these files.
+
+### Exit code
+
+`qlty()` exits, after reporting, with `python -m unittest`'s codes: 0 when every test passed or
+was skipped, 1 when a test failed or errored or the run could not execute, 5 when no tests ran
+(`_exit_code` in `qlty_tests.py`). Integrations report before the exit, as before. The code is
+also written to `results.json` (`exit_code`) and `summary.txt`.
 
 ### Configuration Requirements
 

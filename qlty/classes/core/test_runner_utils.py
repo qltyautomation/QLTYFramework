@@ -69,6 +69,17 @@ class TestRunnerUtils:
         )
 
     @staticmethod
+    def split_test_names(test_names):
+        """
+        The tests named in -t: one name, or several separated by commas
+        ('TestLogin,TestSignUp.test_valid'). Spaces and empty entries are dropped.
+
+        :param test_names: The -t value
+        :return: List of test names
+        """
+        return [name.strip() for name in test_names.split(',') if name.strip()]
+
+    @staticmethod
     def format_single_test_name(test_name):
         """
         Formats single test name to fully qualified module path.

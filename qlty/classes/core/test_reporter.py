@@ -74,8 +74,25 @@ class TestReporter:
                  self.test_results[test_class][test_method_name]['start_time']).total_seconds())
 
         if test_case_result._outcome is not None:
-            if test_case_result._outcome.success:
+            # A test that skips itself in its body still gets its tearDown, and inside tearDown
+            # _outcome.success reads True again. Success alone would record a test that checked
+            # nothing as passed, and its case IDs would be reported as passed. It stays
+            # 'untested', like a test that skipped in setUp.
+            if test_case_result._outcome.success and not self.was_skipped(test_case_result):
                 self.test_results[test_class][test_method_name]['status'] = 'passed'
+
+    @staticmethod
+    def was_skipped(test_case):
+        """
+        Whether unittest has recorded a skip for this test (skipTest, in setUp or in the test body)
+
+        :param test_case: Test case instance extending unittest TestCase
+        :type test_case: QLTYTestCase
+        :return: True if the running result lists the test as skipped
+        :rtype: bool
+        """
+        result = getattr(getattr(test_case, '_outcome', None), 'result', None)
+        return any(skipped is test_case for skipped, _ in (getattr(result, 'skipped', None) or []))
 
     def _add_test_case(self, test_case, feature_name, test_target):
         """

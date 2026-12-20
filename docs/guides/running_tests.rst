@@ -89,12 +89,12 @@ command line arguments. These options can be activated by the short flag or the 
 
 .. _arg-test:
 
-- **Single test** :code:`-t` or :code:`--test`
+- **Specific tests** :code:`-t` or :code:`--test`
 
     **Default:** :code:`None` (runs all tests)
 
-    Execute a specific test case instead of running the entire test suite.
-    Multiple formats are supported:
+    Execute specific tests instead of running the entire test suite: one name, or several
+    separated by commas. Multiple formats are supported:
 
     **Examples:**
 
@@ -108,6 +108,9 @@ command line arguments. These options can be activated by the short flag or the 
 
         # Explicit module path (if needed)
         python test_runner.py -p chrome -t test_homepage.TestHomepage.test_login
+
+        # Several classes or methods in one run (and one TestRail run with -r)
+        python test_runner.py -p chrome -t TestHomepage,TestSearch.test_filters
 
     The framework automatically converts class names to module names (e.g., ``TestHomepage`` → ``test_homepage.TestHomepage``).
 
@@ -153,6 +156,10 @@ command line arguments. These options can be activated by the short flag or the 
     **Default:** :code:`False`
 
     Enables TestRail integration to create test runs and report results automatically.
+    The run holds the cases the executed tests registered. Results are sent in batches of
+    250 per request; if TestRail rejects a batch, its results are sent one at a time. Cases
+    of tests that were skipped stay untested, since TestRail doesn't accept "untested" as a
+    result.
 
     **Required configuration in local_settings.py:**
 
@@ -413,6 +420,42 @@ Multiple flags can be combined to enable different features:
 
     # Run on SauceLabs with all integrations and report on failure
     python test_runner.py -p ios -l -s -r -f
+
+
+Exit code
+=========
+
+After reporting, the runner exits with the same codes as :code:`python -m unittest`, so a shell
+script or CI job can tell a failed run from a passing one:
+
+- :code:`0` - every test passed or was skipped
+- :code:`1` - a test failed or errored (including a test that could not be loaded), or the run
+  could not execute
+- :code:`5` - no tests ran (for example a :code:`--tag` that matches no test class)
+
+Integrations still report first, as before: TestRail and Slack decide for themselves whether to
+report a failed run (see :code:`-f`). The code is also written to the run's :code:`results.json`
+and :code:`summary.txt`. A run stopped with Ctrl-C exits as Python does on an interrupt.
+
+
+Run results on disk
+===================
+
+Each run writes its own record into :code:`test_results/<run name>/`, next to the per-test
+folders, so a run's outcome can be read afterwards even when several runs happen at once:
+
+- :code:`run.log` - everything the run printed (logger output, unittest output), including reporting.
+  TestRail attaches this file to its run when :code:`-r` is used
+- :code:`results.json` - machine-readable: start and end time, state (finished, interrupted,
+  aborted), environment, command-line options, totals and, for each test, its status
+  (passed, failed, error, skipped, interrupted), duration, TestRail case IDs and message
+- :code:`summary.txt` - the totals, unittest's last line (:code:`OK` / :code:`FAILED (...)`) and each
+  failed, errored, interrupted or skipped test with its message
+- :code:`<TestClass>/<test_method>/result.json` - that test's own status
+
+The summary and results are updated as each test starts and ends, so an interrupted run
+(Ctrl-C) still records what ran. Passwords, tokens, API keys and other secret-looking values
+from the settings are written as :code:`***`.
 
 
 ChromeDriver Management
