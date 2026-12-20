@@ -55,6 +55,10 @@ class QLTYTestCase(unittest.TestCase):
         """
         logger.debug('Initializing new QLTY test case')
         self.drivers = []
+        # unittest only calls tearDown when setUp finished. A test whose own setUp skips or fails
+        # after this one created the driver would leave its browser running for good, so the
+        # drivers are also closed in a cleanup, which unittest runs either way.
+        self.addCleanup(self._close_drivers_left_open)
         driver = None
         try:
             # Initialize webdriver instance
@@ -86,13 +90,10 @@ class QLTYTestCase(unittest.TestCase):
         if self.collect_logs:
             method_results_dir = dump_test_results(self)
             # Store results directory path for TestRail attachment uploads
-            test_class = self.__class__.__qualname__
-            test_method = self._testMethodName
-            if test_class in test_reporter.test_results and test_method in test_reporter.test_results[test_class]:
-                test_reporter.test_results[test_class][test_method]['results_dir'] = method_results_dir
+            self._remember_results_dir(method_results_dir)
 
         # Process each webdriver associated with test case
-        for driver in self.drivers:
+        for driver in list(self.drivers):
             if self.collect_logs:
                 # Save system logs
                 dump_logs(method_results_dir, driver)
@@ -106,3 +107,44 @@ class QLTYTestCase(unittest.TestCase):
                     SaucelabsHelper.post_result(self, driver)
             # Terminate driver session
             driver.quit()
+            # Closed here, so the cleanup has nothing left to close
+            self.drivers.remove(driver)
+
+    def _remember_results_dir(self, results_dir):
+        """
+        Stores the test's results directory with its result, for TestRail attachment uploads
+        """
+        test_class = self.__class__.__qualname__
+        test_method = self._testMethodName
+        if test_class in test_reporter.test_results and test_method in test_reporter.test_results[test_class]:
+            test_reporter.test_results[test_class][test_method]['results_dir'] = results_dir
+
+    def _close_drivers_left_open(self):
+        """
+        Closes every driver tearDown did not close: tearDown never ran (the test's setUp skipped
+        or failed after the driver was created), or it stopped part way.
+
+        A setUp that failed gets its logs and screenshot here, since tearDown, which normally
+        saves them, did not run. A skipped test has nothing worth saving.
+        """
+        if not self.drivers:
+            return
+        results_dir = None
+        if self.collect_logs and not test_reporter.was_skipped(self):
+            try:
+                results_dir = dump_test_results(self)
+                self._remember_results_dir(results_dir)
+            except Exception as error:
+                logger.warning('Could not create the results directory of {}: {}'.format(self.id(), error))
+        while self.drivers:
+            driver = self.drivers.pop()
+            if results_dir:
+                try:
+                    dump_logs(results_dir, driver)
+                    dump_screenshot(results_dir, self, driver)
+                except Exception as error:
+                    logger.warning('Could not save the logs and screenshot of {}: {}'.format(self.id(), error))
+            try:
+                driver.quit()
+            except Exception as error:
+                logger.warning('Could not close a driver {} left open: {}'.format(self.id(), error))

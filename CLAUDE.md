@@ -124,11 +124,25 @@ python -m qlty.qlty_tests -p ios -s -r      # Enable multiple integrations
    - SauceLabs result posting (if enabled)
    - Driver cleanup
 
+4. **Cleanup** (`QLTYTestCase._close_drivers_left_open()`, registered with `addCleanup` in `setUp`)
+   - unittest calls `tearDown` only when `setUp` finished. A project test whose own `setUp` skips
+     or fails after `super().setUp()` created the driver gets no `tearDown`, so this closes any
+     driver still open (no browser is left running)
+   - A `setUp` that failed gets its logs and screenshot here; a skipped test gets none
+
+How a test's status is recorded:
+- **passed**: set in `tearDown` (`TestReporter.add_test_case_result`), unless unittest recorded a
+  skip for the test. Inside `tearDown`, `_outcome.success` is True even after the test body called
+  `skipTest`, so success alone is not enough
+- **untested**: the starting status, kept by a test that skipped (in `setUp` or in its body). Its
+  case IDs are not posted to TestRail
+- **failed**: set after the run from unittest's failures and errors (`TestReporter.get_results`)
+
 A TestRail case registered by more than one test is reported failed when any of those tests
 failed: the other tests' passes for that case are not posted, since TestRail shows the last result
 posted for a case.
 
-4. **Reporting** (`TestRunnerUtils.report()`)
+5. **Reporting** (`TestRunnerUtils.report()`)
    - Slack notifications
    - SauceLabs results linking
    - TestRail test run creation and result submission
